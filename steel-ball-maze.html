@@ -6,10 +6,13 @@
 <meta name="claude:search" content="A tilt-controlled labyrinth game for phones. Tilt the device to roll a small steel ball through a wooden maze into the hole at the far end. Every level is a new random maze that gets bigger. Falls back to finger-drag or arrow keys when there is no tilt sensor. Similar to the classic wooden labyrinth marble toy.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <style>
-:root{--bg:#d8bb90;--fg:#2b1a0e;--chip:#5a3418;--chipfg:#f6e8cf;--panel:#f3e2c2;box-sizing:border-box;
+:root{--bg:#d8bb90;--fg:#2b1a0e;--chip:#5a3418;--chipfg:#f6e8cf;--panel:#f3e2c2;--canvas-border:#4a2a12;--wall:#6b3f1d;--wall-hi:rgba(255,215,160,.28);box-sizing:border-box;
 padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d130b;--fg:#f1e2c6;--chip:#6b4120;--chipfg:#f6e8cf;--panel:#3a281b}}
-:root[data-theme="dark"]{--bg:#1d130b;--fg:#f1e2c6;--chip:#6b4120;--chipfg:#f6e8cf;--panel:#3a281b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d130b;--fg:#f1e2c6;--chip:#6b4120;--chipfg:#f6e8cf;--panel:#3a281b;--canvas-border:#4a2a12;--wall:#6b3f1d;--wall-hi:rgba(255,215,160,.28)}}
+:root[data-theme="dark"]{--bg:#1d130b;--fg:#f1e2c6;--chip:#6b4120;--chipfg:#f6e8cf;--panel:#3a281b;--canvas-border:#4a2a12;--wall:#6b3f1d;--wall-hi:rgba(255,215,160,.28)}
+:root[data-theme="rainbow"]{--bg:#1F1F28;--fg:#E8E8F0;--chip:#3A3A48;--chipfg:#E8E8F0;--panel:#2A2A36;--canvas-border:#3A3A48;--wall:#101016;--wall-hi:rgba(255,255,255,.28)}
+#stripe{display:none;height:4px;margin:0 -10px;background:linear-gradient(90deg,#FF5F6D,#FFC371,#F9F871,#7BED9F,#5DDCFF,#8E7CFF,#E66BFF)}
+:root[data-theme="rainbow"] #stripe{display:block}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,"Times New Roman",serif;
 overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
@@ -21,7 +24,7 @@ button{font:bold 14px Georgia,serif;background:var(--chip);color:var(--chipfg);b
 button:active{filter:brightness(1.2)}
 button:focus-visible{outline:3px solid #ffb84d;outline-offset:2px}
 #wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding-bottom:10px}
-canvas{touch-action:none;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.45);border:6px solid #4a2a12;box-sizing:content-box}
+canvas{touch-action:none;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.45);border:6px solid var(--canvas-border);box-sizing:content-box}
 #ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,10,4,.68);padding:20px;z-index:5}
 #ov.hide{display:none}
 #card{background:var(--panel);color:var(--fg);border-radius:14px;padding:22px 20px;max-width:340px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -31,8 +34,10 @@ canvas{touch-action:none;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.45)
 </style>
 </head>
 <body>
+<div id="stripe"></div>
 <div id="hud">
   <div id="info"><span id="stat">Level 1</span><small id="msg"></small></div>
+  <button id="theme" type="button">Rainbow</button>
   <button id="cal" type="button">Recalibrate</button>
   <button id="nw" type="button">New maze</button>
 </div>
@@ -48,6 +53,11 @@ var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),wrap=document.getEl
 var stat=document.getElementById('stat'),msg=document.getElementById('msg'),ov=document.getElementById('ov');
 var level=1,best=0;
 try{best=+localStorage.getItem('smaze-best')||0}catch(e){}
+var theme='wood';
+try{theme=localStorage.getItem('smaze-theme')||'wood'}catch(e){}
+function hsvToRgb(h,s,v){var i=Math.floor(h*6),f=h*6-i,p=v*(1-s),q=v*(1-f*s),u=v*(1-(1-f)*s),r,g,b;if(i%6==0){r=v;g=u;b=p}else if(i%6==1){r=q;g=v;b=p}else if(i%6==2){r=p;g=v;b=u}else if(i%6==3){r=p;g=q;b=v}else if(i%6==4){r=u;g=p;b=v}else{r=v;g=p;b=q}return [Math.round(r*255),Math.round(g*255),Math.round(b*255)]}
+function rainbowHex(value,total){var hue=(value-1)/Math.max(total-2,1)*0.85;var c=hsvToRgb(hue,0.65,0.98);return '#'+('0'+c[0].toString(16)).slice(-2)+('0'+c[1].toString(16)).slice(-2)+('0'+c[2].toString(16)).slice(-2)}
+function applyTheme(){if(theme=='rainbow'){document.documentElement.setAttribute('data-theme','rainbow')}else{document.documentElement.removeAttribute('data-theme')}var tb=document.getElementById('theme');if(tb)tb.textContent=theme=='rainbow'?'Wood':'Rainbow';try{localStorage.setItem('smaze-theme',theme)}catch(e){}if(typeof cols!=='undefined'&&cols&&floorImg)makeFloor()}
 var cols,rows,cell,T,R,HR,walls,hole,ball,floorImg,dpr=window.devicePixelRatio||1;
 var state='menu',t0=0,elapsed=0,fall=0,fallFrom=null,sensor=false,calibrated=false,listening=false;
 var raw={x:0,y:0},base={x:0,y:0},sens={x:0,y:0},drag={x:0,y:0},dragStart=null,keys={};
@@ -101,6 +111,19 @@ function makeFloor(){
   var w=cols*cell,h=rows*cell;
   floorImg=document.createElement('canvas');floorImg.width=w*dpr;floorImg.height=h*dpr;
   var f=floorImg.getContext('2d');f.scale(dpr,dpr);
+  if(theme=='rainbow'){
+    var total=cols*rows;
+    for(var r2=0;r2<rows;r2++)for(var c2=0;c2<cols;c2++){f.fillStyle=rainbowHex(r2*cols+c2+1,total);f.fillRect(c2*cell,r2*cell,cell,cell)}
+    f.strokeStyle='rgba(16,16,22,.22)';f.lineWidth=1;
+    for(var gr2=0;gr2<=rows;gr2++){f.beginPath();f.moveTo(0,gr2*cell);f.lineTo(w,gr2*cell);f.stroke()}
+    for(var gc2=0;gc2<=cols;gc2++){f.beginPath();f.moveTo(gc2*cell,0);f.lineTo(gc2*cell,h);f.stroke()}
+    for(var i=0;i<h/2.5;i++){
+      var y=Math.random()*h,a=Math.random()*3+1;
+      f.strokeStyle='rgba(16,16,22,'+(0.04+Math.random()*0.08)+')';f.lineWidth=0.6+Math.random()*1.2;
+      f.beginPath();f.moveTo(0,y);f.bezierCurveTo(w*.3,y+a,w*.6,y-a,w,y+a*0.5);f.stroke();
+    }
+    return;
+  }
   var gr=f.createLinearGradient(0,0,w,h);gr.addColorStop(0,'#d1a265');gr.addColorStop(1,'#b98650');
   f.fillStyle=gr;f.fillRect(0,0,w,h);
   for(var i=0;i<h/2.5;i++){
@@ -202,8 +225,10 @@ function draw(){
   /* walls on top */
   ctx.fillStyle='rgba(0,0,0,.32)';
   for(var i=0;i<walls.length;i++){var a=walls[i];ctx.fillRect(a[0]+3,a[1]+4,a[2],a[3])}
-  for(i=0;i<walls.length;i++){a=walls[i];ctx.fillStyle='#6b3f1d';ctx.fillRect(a[0],a[1],a[2],a[3]);
-    ctx.fillStyle='rgba(255,215,160,.28)';ctx.fillRect(a[0],a[1],a[2],Math.min(2,a[3]));}
+  var wallCol=theme=='rainbow'?'#101016':'#6b3f1d';
+  var wallHi=theme=='rainbow'?'rgba(255,255,255,.28)':'rgba(255,215,160,.28)';
+  for(i=0;i<walls.length;i++){a=walls[i];ctx.fillStyle=wallCol;ctx.fillRect(a[0],a[1],a[2],a[3]);
+    ctx.fillStyle=wallHi;ctx.fillRect(a[0],a[1],a[2],Math.min(2,a[3]));}
   stat.textContent='Level '+level+'  ·  '+elapsed.toFixed(1)+' s'+(best?'  ·  Best '+best:'');
 }
 
@@ -231,11 +256,12 @@ document.getElementById('go').addEventListener('click',function(){
     D.requestPermission().then(function(r){if(r!='granted')msg.textContent='Tilt permission denied. Drag on the board instead.';go()}).catch(go);
   }else go();
 });
+document.getElementById('theme').addEventListener('click',function(){theme=theme=='rainbow'?'wood':'rainbow';applyTheme()});
 document.getElementById('cal').addEventListener('click',calibrate);
 document.getElementById('nw').addEventListener('click',function(){if(state=='play'||state=='fall')startLevel()});
 window.addEventListener('orientationchange',function(){setTimeout(function(){calibrate();if(state=='play')startLevel()},300)});
 var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(state=='play')startLevel()},300)});
-build();requestAnimationFrame(loop);
+applyTheme();build();requestAnimationFrame(loop);
 })();
 </script>
 </body>
