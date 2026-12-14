@@ -114,14 +114,6 @@ function makeFloor(){
   if(theme=='rainbow'){
     var total=cols*rows;
     for(var r2=0;r2<rows;r2++)for(var c2=0;c2<cols;c2++){f.fillStyle=rainbowHex(r2*cols+c2+1,total);f.fillRect(c2*cell,r2*cell,cell,cell)}
-    f.strokeStyle='rgba(16,16,22,.22)';f.lineWidth=1;
-    for(var gr2=0;gr2<=rows;gr2++){f.beginPath();f.moveTo(0,gr2*cell);f.lineTo(w,gr2*cell);f.stroke()}
-    for(var gc2=0;gc2<=cols;gc2++){f.beginPath();f.moveTo(gc2*cell,0);f.lineTo(gc2*cell,h);f.stroke()}
-    for(var i=0;i<h/2.5;i++){
-      var y=Math.random()*h,a=Math.random()*3+1;
-      f.strokeStyle='rgba(16,16,22,'+(0.04+Math.random()*0.08)+')';f.lineWidth=0.6+Math.random()*1.2;
-      f.beginPath();f.moveTo(0,y);f.bezierCurveTo(w*.3,y+a,w*.6,y-a,w,y+a*0.5);f.stroke();
-    }
     return;
   }
   var gr=f.createLinearGradient(0,0,w,h);gr.addColorStop(0,'#d1a265');gr.addColorStop(1,'#b98650');
