@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Steel Ball Maze</title>
+<meta name="claude:search" content="A tilt-controlled labyrinth game for phones. Tilt the device to roll a small steel ball through a wooden maze into the hole at the far end. Every level is a new random maze that gets bigger. Falls back to finger-drag or arrow keys when there is no tilt sensor. Similar to the classic wooden labyrinth marble toy.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{--bg:#d8bb90;--fg:#2b1a0e;--chip:#5a3418;--chipfg:#f6e8cf;--panel:#f3e2c2;box-sizing:border-box;
+padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d130b;--fg:#f1e2c6;--chip:#6b4120;--chipfg:#f6e8cf;--panel:#3a281b}}
+:root[data-theme="dark"]{--bg:#1d130b;--fg:#f1e2c6;--chip:#6b4120;--chipfg:#f6e8cf;--panel:#3a281b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,"Times New Roman",serif;
+overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+body{display:flex;flex-direction:column;padding:0 10px}
+#hud{display:flex;align-items:center;gap:8px;padding:8px 0 6px;flex-wrap:wrap}
+#info{flex:1;min-width:140px;font-size:17px;font-weight:bold}
+#info small{display:block;font-weight:normal;font-style:italic;font-size:12px;opacity:.8;min-height:15px}
+button{font:bold 14px Georgia,serif;background:var(--chip);color:var(--chipfg);border:0;border-radius:8px;padding:9px 12px;cursor:pointer}
+button:active{filter:brightness(1.2)}
+button:focus-visible{outline:3px solid #ffb84d;outline-offset:2px}
+#wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding-bottom:10px}
+canvas{touch-action:none;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.45);border:6px solid #4a2a12;box-sizing:content-box}
+#ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,10,4,.68);padding:20px;z-index:5}
+#ov.hide{display:none}
+#card{background:var(--panel);color:var(--fg);border-radius:14px;padding:22px 20px;max-width:340px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#card h1{margin:0 0 8px;font-size:26px}
+#card p{margin:0 0 16px;line-height:1.45;font-size:15px}
+#go{font-size:17px;padding:12px 26px}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="info"><span id="stat">Level 1</span><small id="msg"></small></div>
+  <button id="cal" type="button">Recalibrate</button>
+  <button id="nw" type="button">New maze</button>
+</div>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div id="ov"><div id="card">
+  <h1 id="ot">Steel ball maze</h1>
+  <p id="op">Hold your phone flat and tilt it to roll the ball through the maze. Drop it into the hole at the far end.</p>
+  <button id="go" type="button">Start</button>
+</div></div>
+<script>
+(function(){
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),wrap=document.getElementById('wrap');
+var stat=document.getElementById('stat'),msg=document.getElementById('msg'),ov=document.getElementById('ov');
+var level=1,best=0;
+try{best=+localStorage.getItem('smaze-best')||0}catch(e){}
+var cols,rows,cell,T,R,HR,walls,hole,ball,floorImg,dpr=window.devicePixelRatio||1;
+var state='menu',t0=0,elapsed=0,fall=0,fallFrom=null,sensor=false,calibrated=false,listening=false;
+var raw={x:0,y:0},base={x:0,y:0},sens={x:0,y:0},drag={x:0,y:0},dragStart=null,keys={};
+
+function clamp(v,a,b){return v<a?a:v>b?b:v}
+
+/* ---------- maze ---------- */
+function build(){
+  var aw=wrap.clientWidth-12, ah=wrap.clientHeight-12;
+  cols=Math.min(4+level,11);
+  var c0=aw/cols; rows=Math.max(cols,Math.floor(ah/c0));
+  cell=Math.floor(Math.min(aw/cols,ah/rows));
+  T=Math.max(4,Math.round(cell*0.13)); R=cell*0.27; HR=R*1.3;
+  var N=cols*rows,g=new Array(N).fill(15),seen=new Array(N).fill(false),st=[0];
+  seen[0]=true;
+  while(st.length){
+    var i=st[st.length-1],r=Math.floor(i/cols),c=i%cols,nb=[];
+    if(r>0&&!seen[i-cols])nb.push([i-cols,1,4]);
+    if(c<cols-1&&!seen[i+1])nb.push([i+1,2,8]);
+    if(r<rows-1&&!seen[i+cols])nb.push([i+cols,4,1]);
+    if(c>0&&!seen[i-1])nb.push([i-1,8,2]);
+    if(!nb.length){st.pop();continue}
+    var p=nb[Math.floor(Math.random()*nb.length)];
+    g[i]&=~p[1];g[p[0]]&=~p[2];seen[p[0]]=true;st.push(p[0]);
+  }
+  /* farthest cell from start becomes the hole */
+  var d=new Array(N).fill(-1),q=[0],far=0;d[0]=0;
+  for(var h=0;h<q.length;h++){
+    var k=q[h],kr=Math.floor(k/cols),kc=k%cols;
+    if(d[k]>d[far])far=k;
+    if(!(g[k]&1)&&d[k-cols]<0){d[k-cols]=d[k]+1;q.push(k-cols)}
+    if(!(g[k]&2)&&d[k+1]<0){d[k+1]=d[k]+1;q.push(k+1)}
+    if(!(g[k]&4)&&d[k+cols]<0){d[k+cols]=d[k]+1;q.push(k+cols)}
+    if(!(g[k]&8)&&d[k-1]<0){d[k-1]=d[k]+1;q.push(k-1)}
+  }
+  walls=[];
+  for(var r2=0;r2<rows;r2++)for(var c2=0;c2<cols;c2++){
+    var f=g[r2*cols+c2],x=c2*cell,y=r2*cell;
+    if(f&1)walls.push([x-T/2,y-T/2,cell+T,T]);
+    if(f&8)walls.push([x-T/2,y-T/2,T,cell+T]);
+    if(r2==rows-1&&(f&4))walls.push([x-T/2,y+cell-T/2,cell+T,T]);
+    if(c2==cols-1&&(f&2))walls.push([x+cell-T/2,y-T/2,T,cell+T]);
+  }
+  hole={x:(far%cols+0.5)*cell,y:(Math.floor(far/cols)+0.5)*cell};
+  ball={x:cell*0.5,y:cell*0.5,vx:0,vy:0};
+  cv.width=cols*cell*dpr;cv.height=rows*cell*dpr;
+  cv.style.width=cols*cell+'px';cv.style.height=rows*cell+'px';
+  makeFloor();
+}
+function makeFloor(){
+  var w=cols*cell,h=rows*cell;
+  floorImg=document.createElement('canvas');floorImg.width=w*dpr;floorImg.height=h*dpr;
+  var f=floorImg.getContext('2d');f.scale(dpr,dpr);
+  var gr=f.createLinearGradient(0,0,w,h);gr.addColorStop(0,'#d1a265');gr.addColorStop(1,'#b98650');
+  f.fillStyle=gr;f.fillRect(0,0,w,h);
+  for(var i=0;i<h/2.5;i++){
+    var y=Math.random()*h,a=Math.random()*3+1;
+    f.strokeStyle='rgba(90,55,20,'+(0.05+Math.random()*0.1)+')';f.lineWidth=0.6+Math.random()*1.2;
+    f.beginPath();f.moveTo(0,y);f.bezierCurveTo(w*.3,y+a,w*.6,y-a,w,y+a*0.5);f.stroke();
+  }
+}
+
+/* ---------- input ---------- */
+function screenAngle(){return (screen.orientation&&screen.orientation.angle)||window.orientation||0}
+function onOrient(e){
+  if(e.beta==null||e.gamma==null)return;
+  sensor=true;
+  var a=((screenAngle()%360)+360)%360,b=e.beta,g=e.gamma,x,y;
+  if(a==90){x=b;y=-g}else if(a==180){x=-g;y=-b}else if(a==270){x=-b;y=g}else{x=g;y=b}
+  raw.x=x;raw.y=y;
+  if(!calibrated){base.x=x;base.y=y;calibrated=true}
+  sens.x=clamp((x-base.x)/22,-1,1);sens.y=clamp((y-base.y)/22,-1,1);
+}
+function calibrate(){base.x=raw.x;base.y=raw.y;sens.x=sens.y=0}
+cv.addEventListener('pointerdown',function(e){dragStart={x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',function(e){
+  if(!dragStart)return;
+  drag.x=clamp((e.clientX-dragStart.x)/60,-1,1);drag.y=clamp((e.clientY-dragStart.y)/60,-1,1);
+});
+function endDrag(){dragStart=null;drag.x=drag.y=0}
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+window.addEventListener('keydown',function(e){keys[e.key]=true});
+window.addEventListener('keyup',function(e){keys[e.key]=false});
+
+/* ---------- physics ---------- */
+function bounce(){
+  var imp=0;
+  for(var i=0;i<walls.length;i++){
+    var w=walls[i];
+    if(ball.x+R<w[0]||ball.x-R>w[0]+w[2]||ball.y+R<w[1]||ball.y-R>w[1]+w[3])continue;
+    var cx=clamp(ball.x,w[0],w[0]+w[2]),cy=clamp(ball.y,w[1],w[1]+w[3]);
+    var dx=ball.x-cx,dy=ball.y-cy,d=Math.sqrt(dx*dx+dy*dy);
+    if(d>=R)continue;
+    var nx,ny;
+    if(d<1e-6){nx=0;ny=-1;d=0}else{nx=dx/d;ny=dy/d}
+    ball.x+=nx*(R-d);ball.y+=ny*(R-d);
+    var vn=ball.vx*nx+ball.vy*ny;
+    if(vn<0){ball.vx-=1.35*vn*nx;ball.vy-=1.35*vn*ny;imp=Math.max(imp,-vn)}
+  }
+  if(imp>cell*3.5){try{navigator.vibrate&&navigator.vibrate(8)}catch(e){}}
+}
+function step(dt){
+  if(state=='fall'){
+    fall+=dt/0.5;
+    var k=Math.min(fall,1);
+    ball.x=fallFrom.x+(hole.x-fallFrom.x)*k;ball.y=fallFrom.y+(hole.y-fallFrom.y)*k;
+    if(fall>=1)win();
+    return;
+  }
+  if(state!='play')return;
+  elapsed=(performance.now()-t0)/1000;
+  var ix=clamp(sens.x+drag.x+(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),-1,1);
+  var iy=clamp(sens.y+drag.y+(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0),-1,1);
+  var A=cell*26,vmax=cell*11,n=4,h=dt/n;
+  for(var s=0;s<n;s++){
+    ball.vx+=ix*A*h;ball.vy+=iy*A*h;
+    var f=1-0.9*h;ball.vx*=f;ball.vy*=f;
+    var sp=Math.hypot(ball.vx,ball.vy);
+    if(sp>vmax){ball.vx*=vmax/sp;ball.vy*=vmax/sp}
+    ball.x+=ball.vx*h;ball.y+=ball.vy*h;
+    bounce();
+    var hx=hole.x-ball.x,hy=hole.y-ball.y,hd=Math.hypot(hx,hy);
+    if(hd<HR){ball.vx+=hx/hd*cell*14*h;ball.vy+=hy/hd*cell*14*h}
+    if(hd<HR*0.5&&Math.hypot(ball.vx,ball.vy)<cell*8){state='fall';fall=0;fallFrom={x:ball.x,y:ball.y};break}
+  }
+}
+function win(){
+  state='won';
+  if(level>best){best=level;try{localStorage.setItem('smaze-best',best)}catch(e){}}
+  document.getElementById('ot').textContent='Level '+level+' cleared';
+  document.getElementById('op').textContent='Time: '+elapsed.toFixed(1)+' seconds. The next maze is bigger.';
+  document.getElementById('go').textContent='Next level';
+  ov.classList.remove('hide');
+}
+
+/* ---------- drawing ---------- */
+function draw(){
+  var w=cols*cell,h=rows*cell;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.drawImage(floorImg,0,0,w,h);
+  /* start marker and hole */
+  ctx.fillStyle='rgba(60,30,10,.18)';ctx.beginPath();ctx.arc(cell*0.5,cell*0.5,R*1.1,0,7);ctx.fill();
+  var hg=ctx.createRadialGradient(hole.x,hole.y,HR*0.2,hole.x,hole.y,HR*1.15);
+  hg.addColorStop(0,'#000');hg.addColorStop(0.75,'#1b0d04');hg.addColorStop(1,'#3a2008');
+  ctx.fillStyle=hg;ctx.beginPath();ctx.arc(hole.x,hole.y,HR*1.1,0,7);ctx.fill();
+  /* ball shadow + ball */
+  var sc=state=='fall'?1-Math.min(fall,1)*0.85:1,r=R*sc;
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.arc(ball.x+r*0.28,ball.y+r*0.35,r,0,7);ctx.fill();
+  var bg=ctx.createRadialGradient(ball.x-r*0.35,ball.y-r*0.4,r*0.1,ball.x,ball.y,r);
+  bg.addColorStop(0,'#fff');bg.addColorStop(0.25,'#c9d1d8');bg.addColorStop(0.7,'#6f7a84');bg.addColorStop(1,'#2a3036');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.arc(ball.x,ball.y,r,0,7);ctx.fill();
+  /* walls on top */
+  ctx.fillStyle='rgba(0,0,0,.32)';
+  for(var i=0;i<walls.length;i++){var a=walls[i];ctx.fillRect(a[0]+3,a[1]+4,a[2],a[3])}
+  for(i=0;i<walls.length;i++){a=walls[i];ctx.fillStyle='#6b3f1d';ctx.fillRect(a[0],a[1],a[2],a[3]);
+    ctx.fillStyle='rgba(255,215,160,.28)';ctx.fillRect(a[0],a[1],a[2],Math.min(2,a[3]));}
+  stat.textContent='Level '+level+'  ·  '+elapsed.toFixed(1)+' s'+(best?'  ·  Best '+best:'');
+}
+
+var last=0;
+function loop(t){
+  var dt=Math.min((t-last)/1000||0.016,0.033);last=t;
+  step(dt);if(floorImg)draw();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- flow ---------- */
+function startLevel(){
+  build();elapsed=0;fall=0;state='play';t0=performance.now();ov.classList.add('hide');
+  msg.textContent=sensor?'Tilt your phone to roll the ball':'';
+  setTimeout(function(){if(state=='play'&&!sensor)msg.textContent='No tilt sensor found. Drag on the board or use arrow keys.'},1600);
+}
+document.getElementById('go').addEventListener('click',function(){
+  if(state=='won')level++;
+  var go=function(){
+    if(!listening){window.addEventListener('deviceorientation',onOrient);listening=true}
+    startLevel();
+  };
+  var D=window.DeviceOrientationEvent;
+  if(D&&typeof D.requestPermission=='function'&&!listening){
+    D.requestPermission().then(function(r){if(r!='granted')msg.textContent='Tilt permission denied. Drag on the board instead.';go()}).catch(go);
+  }else go();
+});
+document.getElementById('cal').addEventListener('click',calibrate);
+document.getElementById('nw').addEventListener('click',function(){if(state=='play'||state=='fall')startLevel()});
+window.addEventListener('orientationchange',function(){setTimeout(function(){calibrate();if(state=='play')startLevel()},300)});
+var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(state=='play')startLevel()},300)});
+build();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
