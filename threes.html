@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rainbow Threes</title>
+<meta name="claude:search" content="Rainbow Threes is a card memory game where you find three matching colored cards. Sixteen covered cards sit in a four by four grid, with a bonus rainbow card on level three. Cards trade places after each turn, with four levels, an opening peek, scores with streaks, and sound.">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#23235c;--back:#66f;--line:#c9c9dc;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#17173a;--ink:#eeeeff;--line:#44447a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#17173a;--ink:#eeeeff;--line:#44447a}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 1.05rem Fredoka,system-ui,sans-serif;text-align:center}
+main{max-width:440px;margin:auto;padding:16px}
+h1{margin:0;font-size:2.2rem}
+.bow{height:8px;border-radius:8px;margin:8px 0;background:linear-gradient(90deg,#e5383b,#ff8c1a,#ffd60a,#2bb24c,#9b4dca)}
+#board{display:grid;grid-template-columns:repeat(var(--cols,4),1fr);gap:12px;padding:12px;border:1px solid var(--line);margin:14px 0}
+.card{aspect-ratio:5/7;border:0;padding:0;background:none;cursor:pointer;perspective:600px;position:relative}
+.in{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .4s}
+.up .in{transform:rotateY(180deg)}
+.f,.b{position:absolute;inset:0;border-radius:10px;backface-visibility:hidden;-webkit-backface-visibility:hidden;border:4px solid #fff;box-shadow:0 2px 6px #0005;display:grid;place-items:center}
+.b{background:radial-gradient(circle,#fff 0 12%,#0000 13%),repeating-conic-gradient(from 45deg,#66f 0 25%,#55d 0 50%) 0 0/100% 100%}
+.f{transform:rotateY(180deg);background:radial-gradient(circle,#fff 45%,var(--c));border-color:var(--c);font-size:clamp(1.5rem,8vw,2.8rem)}
+.card:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+body[data-skin=night]{--bg:#1c1d2b;--ink:#cdd6f4;--line:#34364c;--c0:#f38ba8;--c1:#fab387;--c2:#f9e2af;--c3:#a6e3a1;--c4:#cba6f7;--c5:#89b4fa;--c6:#89dceb}
+[data-skin=night] h1{color:#cba6f7}
+[data-skin=night] .bow{height:4px;background:linear-gradient(90deg,#f38ba8,#fab387,#f9e2af,#a6e3a1,#89dceb,#89b4fa,#cba6f7)}
+[data-skin=night] #board{background:#232436}
+[data-skin=night] .f,[data-skin=night] .b{border:2px solid #45475f}
+[data-skin=night] .b{background:linear-gradient(90deg,#f38ba8,#fab387,#f9e2af,#a6e3a1,#89dceb,#89b4fa,#cba6f7) center/70% 5px no-repeat,#2a2c40}
+[data-skin=night] .f{background:#26283a;border-color:var(--c);border-left-width:7px}
+.bit{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;z-index:9}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.in{transition:none}}
+#skin,#new,#mute,#next{margin:4px;font:inherit;padding:10px 22px;border-radius:8px;border:2px solid var(--ink);background:none;color:inherit;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>Rainbow Threes</h1>
+<div class="bow"></div>
+<p id="stats"></p>
+<p id="msg" aria-live="polite"></p>
+<div id="board"></div>
+<button id="next" hidden>Next level</button><button id="new">New game</button><button id="mute" aria-pressed="false">Sound on</button><button id="skin">Theme: Classic</button>
+</main>
+<script>
+const K=[['var(--c0,#e5383b)','🍓','strawberry'],['var(--c1,#ff8c1a)','🦊','fox'],['var(--c2,#f2c200)','🌻','sunflower'],['var(--c3,#2bb24c)','🐢','turtle'],['var(--c4,#9b4dca)','🦋','butterfly'],['var(--c5,#2f7de1)','🐳','whale'],['var(--c6,#4b3fbf)','🍇','grapes']];
+// sets, columns, move time, random swaps after a match
+const L=[[3,3,850,1],[4,4,700,2],[5,4,550,3],[7,5,420,4]];
+const stats=document.getElementById('stats'),next=document.getElementById('next'),mute=document.getElementById('mute');
+let level=0,score=0,streak=0,best=0,quiet=false,ac;
+try{best=+localStorage.getItem('best')||0}catch(e){}
+function hud(){stats.textContent=`Level ${level+1} of ${L.length}, score ${score}, best ${best}`}
+function tone(...notes){if(quiet)return;try{ac=ac||new AudioContext();ac.resume();notes.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.1;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.2)})}catch(e){}}
+function confetti(){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;for(let i=0;i<80;i++){const d=document.createElement('i');d.className='bit';d.style.left=Math.random()*100+'vw';d.style.background=pick(K)[0];document.body.append(d);d.animate([{transform:'none'},{transform:`translate(${Math.random()*160-80}px,105vh) rotate(${Math.random()*900}deg)`}],{duration:1500+Math.random()*1500,fill:'forwards'}).onfinish=()=>d.remove()}}
+mute.onclick=()=>{quiet=!quiet;mute.textContent=quiet?'Sound off':'Sound on';mute.setAttribute('aria-pressed',quiet)};
+const STAR=['#66f','🌈','bonus rainbow'];
+const board=document.getElementById('board'),msg=document.getElementById('msg');
+let open,found,turns,lock,game=0;
+const wait=t=>new Promise(r=>setTimeout(r,t));
+const pick=a=>a[Math.random()*a.length|0];
+function show(b,up){b.classList.toggle('up',up);b.setAttribute('aria-label',up?b.card[2]:'covered card')}
+async function start(){
+const g=++game,[sets,cols]=L[level];
+next.hidden=true;streak=0;hud();board.style.setProperty('--cols',cols);open=[];found=turns=0;lock=true;board.innerHTML='';
+const set=K.slice(0,sets),deck=[...set,...set,...set];if(level===2)deck.push(STAR);
+for(let i=deck.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]]}
+deck.forEach(c=>{const b=document.createElement('button');b.className='card';b.card=c;
+b.innerHTML=`<span class="in" aria-hidden="true"><span class="b"></span><span class="f" style="--c:${c[0]}">${c[1]}</span></span>`;
+show(b,false);b.onclick=()=>flip(b);board.append(b)});
+msg.textContent='Take a quick peek!';
+const all=[...board.children];all.forEach(b=>show(b,true));
+await wait(2500+level*700);if(g!==game)return;
+all.forEach(b=>show(b,false));lock=false;msg.textContent='Find three matching pictures.';
+}
+async function swap(x,y){
+const els=[x,y],from=els.map(e=>e.getBoundingClientRect());
+const m=document.createTextNode('');x.before(m);y.before(x);m.replaceWith(y);
+els.forEach((e,i)=>{const to=e.getBoundingClientRect();e.style.zIndex=2-i;
+e.animate([{transform:`translate(${from[i].left-to.left}px,${from[i].top-to.top}px)`},{transform:'none'}],{duration:L[level][2],easing:'ease-in-out'})});
+await wait(L[level][2]+100);els.forEach(e=>e.style.zIndex='');
+}
+async function shuffle(seen){
+const g=game;
+const covered=()=>[...board.children].filter(b=>!b.classList.contains('up'));
+const list=seen.length?seen:Array.from({length:L[level][3]},()=>pick(covered()));
+for(const x of list){
+if(g!==game)return;
+const others=covered().filter(b=>b!==x);
+if(others.length)await swap(x,pick(others));
+}
+}
+async function flip(b){
+if(lock||b.classList.contains('up'))return;
+show(b,true);tone(440);
+if(b.card===STAR){msg.textContent='Bonus rainbow! It stays open.';return}
+open.push(b);
+const miss=open.some(o=>o.card!==open[0].card);
+if(!miss&&open.length<3)return;
+lock=true;turns++;const g=game;
+if(miss){streak=0;tone(220,160);msg.textContent='No match. Watch where those cards go!'}
+else{found++;streak++;score+=100*streak;tone(523,659,784);
+if(score>best){best=score;try{localStorage.setItem('best',best)}catch(e){}}hud();msg.textContent=`Three of a kind: ${b.card[2]}! ${L[level][0]-found} sets left.${streak>1?` Streak ×${streak}!`:''}`}
+await wait(1100);if(g!==game)return;
+const seen=miss?open:[];seen.forEach(o=>show(o,false));open=[];
+if(found===L[level][0]){confetti();tone(523,659,784,1047);const last=level===L.length-1;next.hidden=last;msg.textContent=last?`You beat every level! Final score ${score}.`:`Level cleared in ${turns} turns!`;return}
+await wait(450);await shuffle(seen);
+if(g===game){lock=false;msg.textContent='Your turn.'}
+}
+document.getElementById('new').onclick=()=>{level=0;score=0;start()};
+next.onclick=()=>{level++;start()};
+const skin=document.getElementById('skin');
+function wear(n){document.body.dataset.skin=n?'night':'';skin.textContent=n?'Theme: Rainbow night':'Theme: Classic';try{localStorage.setItem('skin',n?'night':'')}catch(e){}}
+skin.onclick=()=>wear(!document.body.dataset.skin);
+try{wear(localStorage.getItem('skin')==='night')}catch(e){}
+start();
+</script>
+</body>
+</html>

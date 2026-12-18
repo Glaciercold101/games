@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Untangle</title>
+<meta name="claude:search" content="Untangle is a puzzle game where you drag round nodes so that none of the colourful wires cross. It has many levels that grow bigger and more tangled, with a move counter, star ratings and saved progress. The look is a rainbow of glowing wires on a light or dark board, like the classic fuse-box wire puzzle.">
+<style>
+:root{--bg:#ffffff;--card:#f3f4fa;--text:#1f2937;--muted:#6b7280;--line:#e5e7eb;--board:#fbfbff;--ring:#cbd5e1;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11111b;--card:#1e1e2e;--text:#cdd6f4;--muted:#7f849c;--line:#313244;--board:#181825;--ring:#6c7086}}
+:root[data-theme="dark"]{--bg:#11111b;--card:#1e1e2e;--text:#cdd6f4;--muted:#7f849c;--line:#313244;--board:#181825;--ring:#6c7086}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;min-height:100vh;-webkit-user-select:none;user-select:none}
+header{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:640px;gap:8px}
+h1{margin:0;font-size:20px;letter-spacing:1px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.chip{background:var(--card);border-radius:99px;padding:5px 11px;font-size:12px;font-weight:600;white-space:nowrap}
+.stage{position:relative;line-height:0}
+canvas{display:block;border-radius:18px;background:var(--board);border:1px solid var(--line);touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.win{position:absolute;inset:0;display:none;align-items:center;justify-content:center;border-radius:18px;line-height:1.3}
+.win.on{display:flex}
+.panel{background:var(--bg);border:2px solid var(--line);border-radius:16px;padding:18px 22px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.panel h2{margin:0 0 4px;font-size:24px}.panel p{margin:2px 0 12px;color:var(--muted);font-size:14px}
+.stars{font-size:30px;letter-spacing:4px;color:#f59e0b}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;background:var(--card);color:var(--text)}
+button:hover:not(:disabled){filter:brightness(.94)}button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
+.go{background:#22c55e;color:#06220f}
+#msg{font-size:13px;color:var(--muted);min-height:18px;text-align:center}
+.stage.classic{--s:radial-gradient(circle at 50% 50%,#e3ddd2 0 2.5px,#5d574d 3.5px 5px,transparent 5.5px);padding:16px;border-radius:22px;
+background:var(--s) 0 0/16px 16px no-repeat,var(--s) 100% 0/16px 16px no-repeat,var(--s) 0 100%/16px 16px no-repeat,var(--s) 100% 100%/16px 16px no-repeat,
+repeating-linear-gradient(93deg,#7b522f 0 7px,#6a4425 7px 10px,#86593a 10px 19px),#7b522f;
+box-shadow:inset 0 0 0 3px #4a2d16,inset 0 0 18px rgba(0,0,0,.55),0 10px 26px rgba(0,0,0,.4)}
+.stage.classic canvas{border-radius:10px;border:3px solid #2b1a0d}
+.stage.classic .win{inset:16px;border-radius:10px;background:rgba(0,0,0,.35)}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title" aria-label="Untangle"></h1>
+  <div class="chips"><span class="chip" id="lv">Level 1</span><span class="chip" id="mv">Moves 0</span><span class="chip" id="cr">Tangled 0</span></div>
+</header>
+<div class="stage">
+  <canvas id="cv" aria-label="Wire puzzle board. Drag the nodes so no wires cross."></canvas>
+  <div class="win" id="win" role="status"><div class="panel"><h2>Untangled!</h2><div class="stars" id="stars"></div><p id="wmsg"></p>
+    <div class="row"><button id="again">Replay</button><button class="go" id="next2">Next level</button></div></div></div>
+</div>
+<div id="msg" aria-live="polite">Drag the dots so no wires cross.</div>
+<div class="row">
+  <button id="prev" aria-label="Previous level">‹ Level</button><button id="restart">Restart</button>
+  <button id="fresh" title="A different puzzle on the same level">New layout</button>
+  <button id="next" aria-label="Next level">Level ›</button><button id="style">Style: Rainbow</button><button id="snd">Sound: on</button><button id="theme">Theme</button>
+</div>
+<script>
+(() => {
+const $ = id => document.getElementById(id), cv = $('cv'), ctx = cv.getContext('2d');
+const rng = a => () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+/*GEN*/
+const side = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+function cross(P, a, b, c, d) {                       // do segments a-b and c-d properly cross?
+  if (a === c || a === d || b === c || b === d) return false;
+  const A = P[a], B = P[b], C = P[c], D = P[d];
+  return side(A, B, C) * side(A, B, D) < 0 && side(C, D, A) * side(C, D, B) < 0;
+}
+function build(L, variant) {
+  const r = rng(L * 7919 + variant * 104729 + 13), n = Math.min(5 + Math.ceil(L * .8), 26);
+  const pts = []; let md = .66 / Math.sqrt(n), tries = 0;
+  while (pts.length < n) {
+    if (++tries % 250 === 0) md *= .9;
+    const p = { x: .08 + r() * .84, y: .08 + r() * .84 };
+    if (pts.every(q => Math.hypot(q.x - p.x, q.y - p.y) >= md)) pts.push(p);
+  }
+  const cand = [];                                     // greedy triangulation = a wire map with no crossings
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) cand.push([Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y), i, j]);
+  cand.sort((a, b) => a[0] - b[0]);
+  const tri = [];
+  for (const [, i, j] of cand) if (!tri.some(([a, b]) => cross(pts, a, b, i, j))) tri.push([i, j]);
+  for (let i = tri.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [tri[i], tri[j]] = [tri[j], tri[i]]; }
+  const uf = [...Array(n).keys()], find = x => uf[x] === x ? x : (uf[x] = find(uf[x]));
+  const edges = [], rest = [];
+  tri.forEach(e => { const a = find(e[0]), b = find(e[1]); if (a !== b) { uf[a] = b; edges.push(e); } else rest.push(e); });
+  const target = Math.min(tri.length, Math.round(n * (1.25 + Math.min(L, 24) * .022)));
+  while (edges.length < target && rest.length) edges.push(rest.pop());
+  let start;
+  for (let k = 0; k < 40; k++) {                       // scatter the nodes on a ring until it is tangled
+    const perm = [...Array(n).keys()];
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+    start = Array(n); perm.forEach((node, s) => { const a = s / n * 6.2832; start[node] = { x: .5 + .38 * Math.cos(a), y: .5 + .38 * Math.sin(a) }; });
+    if (countCross(start, edges).n > 0) break;
+  }
+  return { pts, edges, start };
+}
+function countCross(P, E) {
+  const bad = E.map(() => false); let n = 0;
+  for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++)
+    if (cross(P, E[i][0], E[i][1], E[j][0], E[j][1])) { bad[i] = bad[j] = true; n++; }
+  return { n, bad };
+}
+/*ENDGEN*/
+
+let level = 1, variant = 0, nodes = [], edges = [], start = [], moves = 0, size = 480, dpr = 1, drag = null, won = false, parts = [], X = { n: 0, bad: [] };
+let save = { unlocked: 1, best: {} };
+try { Object.assign(save, JSON.parse(localStorage.getItem('untangle_v1')) || {}); } catch (e) {}
+const persist = () => { try { localStorage.setItem('untangle_v1', JSON.stringify(save)); } catch (e) {} };
+let classic = !!save.classic;
+let sound = save.sound !== false, AC = null;
+const tone = (f, dur = .12, type = 'sine', vol = .08, when = 0, slide = 0) => {   // tiny synth, no sound files
+  if (!sound) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume();
+    const t = AC.currentTime + when, o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + .02);
+  } catch (e) {}
+};
+const sfx = {                                   // rainbow = soft bell notes, classic = metal clanks and buzzers
+  pick: i => classic ? tone(180, .08, 'triangle', .1, 0, -40) : tone(440 + (i % 8) * 60, .1, 'sine', .07),
+  drop: () => classic ? (tone(110, .12, 'square', .06, 0, -50), tone(900, .03, 'square', .03)) : tone(330, .12, 'triangle', .08),
+  fix: () => tone(classic ? 660 : 784, .16, classic ? 'square' : 'sine', classic ? .05 : .08),
+  bad: () => tone(classic ? 95 : 140, .16, 'sawtooth', .05, 0, -20),
+  win: () => [523, 659, 784, 1047, 1319].forEach((f, k) => tone(f, .28, classic ? 'square' : 'sine', classic ? .05 : .08, k * .1)),
+  step: () => tone(520, .06, 'triangle', .06)
+};
+$('title').innerHTML = [...'UNTANGLE'].map((c, i) => `<span style="color:hsl(${i * 45},85%,55%)">${c}</span>`).join('');
+const hue = (i, n) => (i / Math.max(1, n) * 330) % 360;
+const msg = t => $('msg').textContent = t;
+
+function load() {
+  const g = build(level, variant);
+  edges = g.edges; start = g.start; nodes = start.map(p => ({ ...p }));
+  moves = 0; won = false; parts = []; $('win').classList.remove('on'); update(); save.last = level; persist();
+  msg(`${nodes.length} dots, ${edges.length} wires. Drag the dots so no wires cross.`);
+}
+function update() {
+  X = countCross(nodes, edges);
+  $('lv').textContent = 'Level ' + level; $('mv').textContent = 'Moves ' + moves; $('cr').textContent = 'Tangled ' + X.n;
+  $('prev').disabled = level <= 1; $('next').disabled = level >= save.unlocked;
+}
+function resize() {
+  const fr = classic ? 34 : 0;
+  size = Math.max(260, Math.min(innerWidth - 26 - fr, innerHeight - 230 - fr, 640));
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.style.width = cv.style.height = size + 'px'; cv.width = cv.height = Math.round(size * dpr);
+}
+function win() {
+  won = true; const n = nodes.length;
+  const stars = moves <= n * 1.3 ? 3 : moves <= n * 2.2 ? 2 : 1;
+  if (!save.best[level] || moves < save.best[level]) save.best[level] = moves;
+  save.unlocked = Math.max(save.unlocked, level + 1); persist(); update();
+  $('stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  $('wmsg').textContent = `Solved in ${moves} moves. Best: ${save.best[level]}.`;
+  $('win').classList.add('on'); msg('Untangled!'); sfx.win();
+  for (let i = 0; i < 90; i++) { const a = Math.random() * 6.28, v = 80 + Math.random() * 360;
+    parts.push({ x: .5, y: .5, vx: Math.cos(a) * v / size, vy: Math.sin(a) * v / size - .25, l: 1, h: Math.random() * 330 }); }
+}
+
+// ---- drawing ----
+function draw(now) {
+  if (classic) return drawClassic(now);
+  const W = size, pal = getComputedStyle(document.documentElement);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, W);
+  const gr = ctx.createLinearGradient(0, 0, W, W);                   // rainbow frame
+  for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, `hsl(${i * 55},85%,58%)`);
+  ctx.lineWidth = 5; ctx.strokeStyle = gr; ctx.globalAlpha = .55; ctx.strokeRect(3, 3, W - 6, W - 6); ctx.globalAlpha = 1;
+  const n = nodes.length, pulse = .6 + .4 * Math.sin(now / 160);
+  ctx.lineCap = 'round';
+  edges.forEach(([a, b], i) => {
+    const A = nodes[a], B = nodes[b], bad = X.bad[i];
+    const g = ctx.createLinearGradient(A.x * W, A.y * W, B.x * W, B.y * W);
+    g.addColorStop(0, `hsl(${hue(a, n)},88%,58%)`); g.addColorStop(1, `hsl(${hue(b, n)},88%,58%)`);
+    ctx.shadowColor = bad ? '#ff2d2d' : `hsl(${hue(a, n)},90%,60%)`; ctx.shadowBlur = bad ? 14 * pulse : 8;
+    ctx.strokeStyle = bad ? '#ff3b3b' : g; ctx.lineWidth = bad ? 6 : 5; ctx.globalAlpha = bad ? .6 + .4 * pulse : 1;
+    ctx.beginPath(); ctx.moveTo(A.x * W, A.y * W); ctx.lineTo(B.x * W, B.y * W); ctx.stroke();
+  });
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  nodes.forEach((p, i) => {
+    const x = p.x * W, y = p.y * W, r = drag === i ? 17 : 13, c = hue(i, n);
+    const rg = ctx.createRadialGradient(x - r * .35, y - r * .35, 1, x, y, r);
+    rg.addColorStop(0, '#fff'); rg.addColorStop(.45, `hsl(${c},90%,68%)`); rg.addColorStop(1, `hsl(${c},85%,45%)`);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = rg; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = pal.getPropertyValue('--ring').trim() || '#cbd5e1'; ctx.stroke();
+  });
+  parts = parts.filter(p => p.l > 0);                                 // confetti
+  parts.forEach(p => { p.vy += .012; p.x += p.vx * .016; p.y += p.vy * .016 * 5; p.l -= .012;
+    ctx.fillStyle = `hsla(${p.h},90%,60%,${Math.max(0, p.l)})`; ctx.fillRect(p.x * W, p.y * W, 7, 7); });
+  requestAnimationFrame(draw);
+}
+
+// ---- classic look: old fuse box, blue wires, red where they cross, silver bolts ----
+function drawClassic(now) {
+  const W = size; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, W);
+  ctx.fillStyle = '#2b2622'; ctx.fillRect(0, 0, W, W);
+  for (let k = 0; k < 2; k++) for (let i = 0; i < 6; i++) {                 // faded fuse sockets behind the wires
+    const x = W * (.07 + i * .15), y = W * (k ? .64 : .13), w = W * .11, h = W * .17;
+    ctx.fillStyle = '#3a342d'; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#4a4238'; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w * .3, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = '#2b2622'; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w * .14, 0, 6.2832); ctx.fill();
+  }
+  const vg = ctx.createRadialGradient(W / 2, W / 2, W * .3, W / 2, W / 2, W * .75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, W);
+  ctx.lineCap = 'round';
+  edges.forEach(([a, b], i) => {
+    const A = nodes[a], B = nodes[b], bad = X.bad[i];
+    ctx.beginPath(); ctx.moveTo(A.x * W, A.y * W); ctx.lineTo(B.x * W, B.y * W);
+    ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 9; ctx.stroke();
+    ctx.strokeStyle = bad ? '#e02424' : '#2f55ff'; ctx.lineWidth = 5.5; ctx.stroke();
+    ctx.strokeStyle = bad ? '#ff9a90' : '#93b2ff'; ctx.lineWidth = 1.6; ctx.stroke();
+  });
+  nodes.forEach((p, i) => {
+    const x = p.x * W, y = p.y * W, r = drag === i ? 17 : 13;
+    const rg = ctx.createRadialGradient(x - r * .35, y - r * .35, 1, x, y, r);
+    rg.addColorStop(0, '#fff'); rg.addColorStop(.5, '#c9ced3'); rg.addColorStop(1, '#6b7076');
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fillStyle = rg; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#2a2d31'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r * .38, 0, 6.2832); ctx.fillStyle = '#8a9096'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r * .2, 0, 6.2832); ctx.fillStyle = '#e5e7ea'; ctx.fill();
+  });
+  parts = parts.filter(p => p.l > 0);
+  parts.forEach(p => { p.vy += .012; p.x += p.vx * .016; p.y += p.vy * .016 * 5; p.l -= .012;
+    ctx.globalAlpha = Math.max(0, p.l); ctx.fillStyle = ['#ffd24a', '#4aa3ff', '#ff5a4a', '#f1f1f1'][Math.floor(p.h) % 4]; ctx.fillRect(p.x * W, p.y * W, 7, 7); });
+  ctx.globalAlpha = 1; requestAnimationFrame(draw);
+}
+
+// ---- dragging ----
+const pos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+cv.addEventListener('pointerdown', e => {
+  if (won) return; const m = pos(e); let best = -1, bd = 30 / size;
+  nodes.forEach((p, i) => { const d = Math.hypot(p.x - m.x, p.y - m.y); if (d < bd) { bd = d; best = i; } });
+  if (best < 0) return; drag = best; cv.setPointerCapture(e.pointerId); drag = best; cv._from = { ...nodes[best] }; sfx.pick(best);
+});
+cv.addEventListener('pointermove', e => {
+  if (drag === null) return; const m = pos(e);
+  const before = X.n;
+  nodes[drag].x = Math.max(.04, Math.min(.96, m.x)); nodes[drag].y = Math.max(.04, Math.min(.96, m.y)); update();
+  if (X.n < before) sfx.fix(); else if (X.n > before) sfx.bad();
+  msg(X.n ? `${X.n} crossing${X.n > 1 ? 's' : ''} left` : 'No crossings!');
+});
+const drop = () => {
+  if (drag === null) return; const f = cv._from, p = nodes[drag];
+  if (Math.hypot(f.x - p.x, f.y - p.y) * size > 6) moves++;
+  drag = null; update(); if (X.n === 0 && moves > 0) win(); else sfx.drop();
+};
+cv.addEventListener('pointerup', drop); cv.addEventListener('pointercancel', drop);
+
+// ---- buttons ----
+const go = d => { const l = level + d; if (l < 1 || l > save.unlocked) return; level = l; variant = 0; sfx.step(); load(); };
+$('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('next2').onclick = () => go(1);
+$('restart').onclick = $('again').onclick = () => { nodes = start.map(p => ({ ...p })); moves = 0; won = false; $('win').classList.remove('on'); update(); msg('Back to the start.'); };
+$('fresh').onclick = () => { variant++; load(); };
+$('theme').onclick = () => { const d = document.documentElement, dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; d.dataset.theme = dark ? 'light' : 'dark'; };
+function applyStyle() {
+  document.querySelector('.stage').classList.toggle('classic', classic);
+  $('style').textContent = 'Style: ' + (classic ? 'Classic' : 'Rainbow'); resize();
+}
+$('style').onclick = () => { classic = !classic; save.classic = classic; persist(); applyStyle(); sfx.step(); };
+const syncSound = () => { $('snd').textContent = 'Sound: ' + (sound ? 'on' : 'off'); };
+$('snd').onclick = () => { sound = !sound; save.sound = sound; persist(); syncSound(); sfx.step(); };
+syncSound();
+addEventListener('resize', resize);
+level = Math.min(save.unlocked, Math.max(1, save.last || 1)); applyStyle(); load(); requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
